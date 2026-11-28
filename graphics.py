@@ -1,5 +1,16 @@
+import os
 import pygame
 
+
+# Папки считаем от места, где лежит этот файл
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ICONS_DIR = os.path.join(BASE_DIR, "assets", "icons")
+
+# Иконки сфер и инвока: для каждого режима свои
+ORB_ICONS = {
+    'dota1': {'Q': "quas.png", 'W': "wex.png", 'E': "exort.png", 'R': "invoke.png"},
+    'dota2': {'Q': "quas2.png", 'W': "wex2.png", 'E': "exort2.png", 'R': "invoke2.png"},
+}
 
 # Шрифт
 FONT_NAME = "Arial"
@@ -13,6 +24,8 @@ GRAY = (138, 143, 160)
 GOLD = (224, 160, 48)
 GREEN = (76, 196, 106)
 RED = (224, 82, 82)
+SLOT = (58, 63, 80)
+ORB_COLORS = {'Q': (63, 169, 245), 'W': (192, 79, 214), 'E': (240, 138, 36)}
 
 
 class GameRenderer:
@@ -25,6 +38,7 @@ class GameRenderer:
         self.sy = 1.0         # растяжение по высоте
         self.top = 62         # где заканчивается шапка
         self.left_w = 400     # ширина левой части
+        self.last_size = (0, 0)
 
         # Кнопки меню (их положение задаётся при рисовании меню)
         self.button_dota1 = pygame.Rect(0, 0, 0, 0)
@@ -33,10 +47,19 @@ class GameRenderer:
         # Уже созданные шрифты (чтобы не создавать их каждый кадр)
         self.fonts = {}
 
+        # Иконки: оригиналы с диска и уже масштабированные
+        self.originals = {}
+        self.scaled = {}
+
     def update_layout(self):
         """Считает размеры под текущий размер окна."""
         self.screen = pygame.display.get_surface()
         self.width, self.height = self.screen.get_size()
+
+        # Если окно изменили - иконки нужно масштабировать заново
+        if (self.width, self.height) != self.last_size:
+            self.scaled.clear()
+            self.last_size = (self.width, self.height)
 
         self.u = max(0.5, min(self.width / 800, self.height / 600))
         self.top = self.px(56) + max(4, self.px(6))
@@ -173,8 +196,100 @@ class GameRenderer:
         self.draw_text("Скастуй:", self.get_font(self.px(20)), GRAY, cx, self.pos_y(30))
 
         if game.target_spell:
+            size = self.px(96)
+            icon = self.load_icon(game.target_spell['icon'], size)
+            self.screen.blit(icon, (cx - size // 2, self.pos_y(98) - size // 2))
             self.draw_text(game.target_spell['name'], self.get_font(self.px(30), True),
                            WHITE, cx, self.pos_y(170))
+
+    def read_icon_file(self, filename):
+        path = os.path.join(ICONS_DIR, filename)
+        if os.path.exists(path):
+            try:
+                return pygame.image.load(path).convert_alpha()
+            except pygame.error:
+                return None
+        return None
+
+    def load_icon(self, filename, size, fallback_color=GRAY):
+        # В spells.py для Fireblast указан файл, которого нет в папке
+        if filename == "fireblast.png":
+            filename = "firebolt.png"
+
+        size = max(4, int(size))
+        key = (filename, size)
+        if key in self.scaled:
+            return self.scaled[key]
+
+        # Файл читаем с диска один раз
+        if filename not in self.originals:
+            self.originals[filename] = self.read_icon_file(filename)
+        image = self.originals[filename]
+
+        if image is None:
+            # Если картинки нет - цветной квадрат-заглушка
+            picture = pygame.Surface((size, size))
+            picture.fill(fallback_color)
+        else:
+            picture = pygame.transform.smoothscale(image, (size, size))
+
+        self.scaled[key] = picture
+        return picture
+
+    def draw_orbs(self, game):
+        cx = self.left_w // 2
+        self.draw_text("Твои сферы:", self.get_font(self.px(20)), GRAY, cx, self.pos_y(220))
+
+        size = self.px(64)        # размер иконки
+        step = self.px(80)        # расстояние между слотами
+        pad = max(2, self.px(3))  # поля между иконкой и рамкой
+        border = max(1, self.px(2))
+        y = self.pos_y(240)
+        letter_font = self.get_font(self.px(22), True)
+        letter_y = y + size + self.px(22)
+
+        # Ширина всего ряда: три слота, промежуток и квадрат инвока
+        gap = self.px(40)
+        total = 2 * step + size + gap + size
+        start_x = cx - total // 2
+
+        # Три слота: рамка, в ней иконка сферы, а под ней буква
+        for i in range(3):
+            x = start_x + i * step
+            frame = (x - pad, y - pad, size + 2 * pad, size + 2 * pad)
+            if i < len(game.orbs):
+                orb = game.orbs[i]
+                icon = self.load_icon(ORB_ICONS[game.mode][orb], size, ORB_COLORS[orb])
+                self.screen.blit(icon, (x, y))
+                pygame.draw.rect(self.screen, ORB_COLORS[orb], frame, border)
+                self.draw_text(orb, letter_font, ORB_COLORS[orb], x + size // 2, letter_y)
+            else:
+                pygame.draw.rect(self.screen, SLOT, frame, border)
+
+        # Квадрат инвока (клавиша R)
+        x = start_x + 2 * step + size + gap
+        border_color = GOLD
+        icon = self.load_icon(ORB_ICONS[game.mode]['R'], size, PANEL)
+        self.screen.blit(icon, (x, y))
+        pygame.draw.rect(self.screen, border_color,
+                         (x - pad, y - pad, size + 2 * pad, size + 2 * pad), border + 1)
+        self.draw_text("R", letter_font, GOLD, x + size // 2, letter_y)
+
+    def draw_invoked(self, game):
+        cx = self.left_w // 2
+        mid_font = self.get_font(self.px(20))
+        self.draw_text("Последний инвок:", mid_font, GRAY, cx, self.pos_y(354))
+
+        if game.invoked_spell:
+            size = self.px(48)
+            icon = self.load_icon(game.invoked_spell['icon'], size)
+            self.screen.blit(icon, (cx - size // 2, self.pos_y(374)))
+            self.draw_text(game.invoked_spell['name'], mid_font, WHITE, cx, self.pos_y(444))
+        else:
+            self.draw_text("-", mid_font, GRAY, cx, self.pos_y(398))
+
+        self.draw_text("Q W E - сферы     R - инвок", self.get_font(self.px(16)),
+                       GRAY, cx, self.height - self.px(22))
 
     def draw(self, game):
         self.update_layout()
@@ -183,6 +298,8 @@ class GameRenderer:
         self.screen.fill(BG)
         self.draw_header(game)
         self.draw_target(game)
+        self.draw_orbs(game)
+        self.draw_invoked(game)
 
         pygame.display.flip()
 
@@ -203,6 +320,16 @@ if __name__ == "__main__":
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+            elif event.type == pygame.KEYDOWN:
+                letter = event.unicode.lower()   # работает и на русской раскладке
+                if letter in ('q', 'й'):
+                    game.press_orb('Q')
+                elif letter in ('w', 'ц'):
+                    game.press_orb('W')
+                elif letter in ('e', 'у'):
+                    game.press_orb('E')
+                elif letter in ('r', 'к'):
+                    game.invoke()
 
         game.updating(dt)
         renderer.draw(game)
