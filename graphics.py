@@ -291,6 +291,111 @@ class GameRenderer:
         self.draw_text("Q W E - сферы     R - инвок", self.get_font(self.px(16)),
                        GRAY, cx, self.height - self.px(22))
 
+    def draw_guide(self, game):
+        # Панель гайда справа
+        margin = self.px(14)
+        panel = pygame.Rect(self.left_w, self.top + margin,
+                            self.width - self.left_w - margin,
+                            self.height - self.top - 2 * margin)
+        pygame.draw.rect(self.screen, PANEL, panel, border_radius=self.px(10))
+
+        if game.mode == 'dota1':
+            title = "Гайд: Dota 1"
+            hint = "порядок сфер важен"
+        else:
+            title = "Гайд: Dota 2"
+            hint = "порядок сфер не важен"
+        self.draw_text(title, self.get_font(self.px(20), True), GOLD,
+                       panel.centerx, panel.y + self.px(22))
+        self.draw_text(hint, self.get_font(self.px(14)), GRAY,
+                       panel.centerx, panel.y + self.px(44))
+
+        # Область под сетку спеллов
+        pad = self.px(10)
+        grid_x = panel.x + pad
+        grid_y = panel.y + self.px(62)
+        grid_w = panel.width - 2 * pad
+        grid_h = panel.bottom - pad - grid_y
+
+        # Сколько столбцов: обычно 2, в широком окне 3, в узком 1
+        columns = 2
+        if game.mode == 'dota1' and grid_w / self.u >= 480:
+            columns = 3
+        if grid_w / self.u < 230:
+            columns = 1
+
+        count = len(game.spells)
+        rows = (count + columns - 1) // columns
+        gap = max(2, self.px(3))
+        row_h = (grid_h - gap * (rows - 1)) // rows
+        row_h = max(12, min(row_h, self.px(56)))
+        cell_w = (grid_w - gap * (columns - 1)) // columns
+
+        # Рисуем карточки по очереди
+        number = 0
+        for combo in game.spells:
+            x = grid_x + (number % columns) * (cell_w + gap)
+            y = grid_y + (number // columns) * (row_h + gap)
+            self.draw_guide_cell(game, combo, x, y, cell_w, row_h)
+            number += 1
+
+    def draw_guide_cell(self, game, combo, x, y, cell_w, row_h):
+        """Одна карточка гайда: иконка, название и буквы комбинации."""
+        spell = game.spells[combo]
+        middle = y + row_h // 2
+        icon_size = row_h - 4
+
+        # Размеры букв комбинации (они стоят справа)
+        letter_size = int(row_h * 0.42)
+        letter_font = self.get_font(letter_size, True)
+        letter_step = int(letter_size * 0.95) + 2
+        letters_w = 3 * letter_step
+
+        # Карточка (текущая цель выделена золотой рамкой)
+        cell = pygame.Rect(x, y, cell_w, row_h)
+        pygame.draw.rect(self.screen, CELL, cell, border_radius=self.px(6))
+        if spell == game.target_spell:
+            pygame.draw.rect(self.screen, GOLD, cell, max(2, self.px(2)),
+                             border_radius=self.px(6))
+
+        # Иконка
+        icon = self.load_icon(spell['icon'], icon_size)
+        self.screen.blit(icon, (x + 2, y + 2))
+
+        # Название: если не влезает, уменьшаем шрифт
+        name_x = x + icon_size + 8
+        max_width = cell_w - icon_size - 8 - letters_w - 10
+        size = int(row_h * 0.4)
+        font = self.get_font(size)
+        while font.size(spell['name'])[0] > max_width and size > 8:
+            size = size - 1
+            font = self.get_font(size)
+        self.draw_text(spell['name'], font, WHITE, name_x, middle, "left")
+
+        # Буквы комбинации: Q, W, E
+        letter_x = x + cell_w - letters_w - 4
+        for key in self.get_combo_letters(combo, game.mode):
+            self.draw_text(key, letter_font, ORB_COLORS[key], letter_x, middle, "left")
+            letter_x += letter_step
+
+    def get_combo_letters(self, combo, mode):
+        """Буквы комбинации в том порядке, в котором их показывать в гайде."""
+        if mode == 'dota1':
+            # В первой доте порядок сфер важен: показываем как есть
+            return list(combo)
+
+        # Во второй доте порядок не важен. Показываем так же, как в игре:
+        # сначала сфера, которая повторяется, потом остальные (в порядке Q, W, E)
+        letters = []
+        for key in "QWE":
+            if combo.count(key) >= 2:
+                for i in range(combo.count(key)):
+                    letters.append(key)
+        for key in "QWE":
+            if combo.count(key) == 1:
+                letters.append(key)
+        return letters
+
     def draw(self, game):
         self.update_layout()
 
@@ -300,6 +405,7 @@ class GameRenderer:
         self.draw_target(game)
         self.draw_orbs(game)
         self.draw_invoked(game)
+        self.draw_guide(game)
 
         pygame.display.flip()
 
@@ -330,6 +436,8 @@ if __name__ == "__main__":
                     game.press_orb('E')
                 elif letter in ('r', 'к'):
                     game.invoke()
+                elif event.key == pygame.K_TAB:
+                    game.toggle_mode()
 
         game.updating(dt)
         renderer.draw(game)
