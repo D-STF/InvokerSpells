@@ -10,8 +10,8 @@ pygame.display.set_caption("Invoker Game")
 pygame.display.set_icon(pygame.image.load("assets/icons/icon.png"))
 
 status =  True
-gaming = False
 clock = pygame.time.Clock()
+invoker = None
 
 while status:
     render.update_layout()
@@ -20,17 +20,32 @@ while status:
         if e.type == pygame.QUIT:
             status = False
 
-        elif gaming == False:
-            if e.type == pygame.MOUSEBUTTONDOWN:
+        elif invoker is None:
+            if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
                 select_mode = render.get_clicked_mode(e.pos)
-                if select_mode != None:
+                if select_mode is not None:
                     invoker = logic.InvokerSpells(select_mode)
 
-    if gaming == False:
+        elif e.type == pygame.KEYDOWN:
+            if e.key == pygame.K_q:
+                invoker.press_orb('Q')
+            elif e.key == pygame.K_w:
+                invoker.press_orb('W')
+            elif e.key == pygame.K_e:
+                invoker.press_orb('E')
+            elif e.key == pygame.K_r:
+                invoker.invoke()
+            elif e.key == pygame.K_TAB:
+                invoker.toggle_mode()
+            elif e.key == pygame.K_SPACE and invoker.is_game_over:
+                invoker.reset()
+            elif e.key == pygame.K_ESCAPE:
+                invoker = None
+
+    if invoker is None:
         render.draw_menu()
-
     else:
-
+        invoker.updating(clock.tick(60)/1000)
         render.draw(invoker)
 
 
