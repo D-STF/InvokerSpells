@@ -29,6 +29,7 @@ ORB_COLORS = {'Q': (63, 169, 245), 'W': (192, 79, 214), 'E': (240, 138, 36)}
 
 
 class GameRenderer:
+    #окно, размеры, текст
     def __init__(self, window):
         self.screen = window
         self.width, self.height = window.get_size()
@@ -47,9 +48,13 @@ class GameRenderer:
         # Уже созданные шрифты (чтобы не создавать их каждый кадр)
         self.fonts = {}
 
-        # Иконки: оригиналы с диска и уже масштабированные
+        # Иконки: оригиналы с диска с масштабированнием
         self.originals = {}
         self.scaled = {}
+
+        # Для зелёной вспышки после верного заклинания
+        self.last_score = 0
+        self.flash_until = 0
 
     def update_layout(self):
         """Считает размеры под текущий размер окна."""
@@ -92,6 +97,8 @@ class GameRenderer:
         else:
             rect.center = (x, y)
         self.screen.blit(picture, rect)
+
+    # меню и кнопки
 
     def draw_menu(self):
         self.update_layout()
@@ -147,6 +154,8 @@ class GameRenderer:
             return 'dota2'
         return None
 
+    # шапка и цель
+
     def draw_header(self, game):
         pygame.draw.rect(self.screen, PANEL, (0, 0, self.width, self.px(56)))
         middle = self.px(28)
@@ -201,6 +210,8 @@ class GameRenderer:
             self.screen.blit(icon, (cx - size // 2, self.pos_y(98) - size // 2))
             self.draw_text(game.target_spell['name'], self.get_font(self.px(30), True),
                            WHITE, cx, self.pos_y(170))
+
+    # иконки, сферы, инвок
 
     def read_icon_file(self, filename):
         path = os.path.join(ICONS_DIR, filename)
@@ -269,6 +280,8 @@ class GameRenderer:
         # Квадрат инвока (клавиша R)
         x = start_x + 2 * step + size + gap
         border_color = GOLD
+        if pygame.time.get_ticks() < self.flash_until:
+            border_color = GREEN
         icon = self.load_icon(ORB_ICONS[game.mode]['R'], size, PANEL)
         self.screen.blit(icon, (x, y))
         pygame.draw.rect(self.screen, border_color,
@@ -288,8 +301,14 @@ class GameRenderer:
         else:
             self.draw_text("-", mid_font, GRAY, cx, self.pos_y(398))
 
+        if pygame.time.get_ticks() < self.flash_until:
+            self.draw_text("Верно!", self.get_font(self.px(26), True), GREEN,
+                           cx, self.pos_y(478))
+
         self.draw_text("Q W E - сферы     R - инвок", self.get_font(self.px(16)),
                        GRAY, cx, self.height - self.px(22))
+
+    # гайд
 
     def draw_guide(self, game):
         # Панель гайда справа
@@ -374,30 +393,37 @@ class GameRenderer:
 
         # Буквы комбинации: Q, W, E
         letter_x = x + cell_w - letters_w - 4
-        for key in self.get_combo_letters(combo, game.mode):
+        for key in combo:
             self.draw_text(key, letter_font, ORB_COLORS[key], letter_x, middle, "left")
             letter_x += letter_step
 
-    def get_combo_letters(self, combo, mode):
-        """Буквы комбинации в том порядке, в котором их показывать в гайде."""
-        if mode == 'dota1':
-            # В первой доте порядок сфер важен: показываем как есть
-            return list(combo)
+    # конец игры
 
-        # Во второй доте порядок не важен. Показываем так же, как в игре:
-        # сначала сфера, которая повторяется, потом остальные (в порядке Q, W, E)
-        letters = []
-        for key in "QWE":
-            if combo.count(key) >= 2:
-                for i in range(combo.count(key)):
-                    letters.append(key)
-        for key in "QWE":
-            if combo.count(key) == 1:
-                letters.append(key)
-        return letters
+    def draw_game_over(self, game):
+        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 190))
+        self.screen.blit(overlay, (0, 0))
+
+        cx = self.width // 2
+        cy = self.height // 2
+        self.draw_text("Время вышло!", self.get_font(self.px(34), True), GOLD,
+                       cx, cy - self.px(50))
+        self.draw_text("Твой счёт: " + str(game.score), self.get_font(self.px(26), True),
+                       WHITE, cx, cy)
+        self.draw_text("Нажми ПРОБЕЛ, чтобы сыграть ещё раз", self.get_font(self.px(16)),
+                       WHITE, cx, cy + self.px(50))
+        self.draw_text("Tab - сменить режим     Esc - меню", self.get_font(self.px(14)),
+                       GRAY, cx, cy + self.px(78))
+
+    # сборка кадра
 
     def draw(self, game):
         self.update_layout()
+
+        # Если счёт вырос значит заклинание скастовано верно
+        if game.score > self.last_score:
+            self.flash_until = pygame.time.get_ticks() + 600
+        self.last_score = game.score
 
         # Рисуем всё по порядку: фон, потом части экрана
         self.screen.fill(BG)
@@ -407,39 +433,7 @@ class GameRenderer:
         self.draw_invoked(game)
         self.draw_guide(game)
 
+        if game.is_game_over:
+            self.draw_game_over(game)
+
         pygame.display.flip()
-
-
-#Проверка
-if __name__ == "__main__":
-    from logic import InvokerSpells
-
-    pygame.init()
-    window = pygame.display.set_mode((800, 600), pygame.RESIZABLE)
-    renderer = GameRenderer(window)
-    game = InvokerSpells(mode='dota1')
-    clock = pygame.time.Clock()
-
-    running = True
-    while running:
-        dt = clock.tick(60) / 1000.0
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-            elif event.type == pygame.KEYDOWN:
-                letter = event.unicode.lower()   # работает и на русской раскладке
-                if letter in ('q', 'й'):
-                    game.press_orb('Q')
-                elif letter in ('w', 'ц'):
-                    game.press_orb('W')
-                elif letter in ('e', 'у'):
-                    game.press_orb('E')
-                elif letter in ('r', 'к'):
-                    game.invoke()
-                elif event.key == pygame.K_TAB:
-                    game.toggle_mode()
-
-        game.updating(dt)
-        renderer.draw(game)
-
-    pygame.quit()
