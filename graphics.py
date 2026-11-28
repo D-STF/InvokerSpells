@@ -20,6 +20,10 @@ class GameRenderer:
         # Размеры, которые пересчитываются под окно (см. update_layout)
         self.u = 1.0          # во сколько раз окно больше, чем 800x600
 
+        # Кнопки меню (их положение задаётся при рисовании меню)
+        self.button_dota1 = pygame.Rect(0, 0, 0, 0)
+        self.button_dota2 = pygame.Rect(0, 0, 0, 0)
+
         # Уже созданные шрифты (чтобы не создавать их каждый кадр)
         self.fonts = {}
 
@@ -53,12 +57,59 @@ class GameRenderer:
             rect.center = (x, y)
         self.screen.blit(picture, rect)
 
-    def draw_background(self):
+    def draw_menu(self):
         self.update_layout()
         self.screen.fill(BG)
-        self.draw_text("INVOKER SPELLS", self.get_font(self.px(52), True), GOLD,
-                       self.width // 2, self.height // 2)
+
+        cx = self.width // 2
+        title_y = int(self.height * 0.22)
+
+        self.draw_text("INVOKER SPELLS", self.get_font(self.px(52), True), GOLD, cx, title_y)
+        self.draw_text("Тренировка комбинаций заклинаний Инвокера", self.get_font(self.px(20)),
+                       GRAY, cx, title_y + self.px(55))
+        self.draw_text("Выбери режим:", self.get_font(self.px(20)), WHITE,
+                       cx, int(self.height * 0.42))
+
+        # Две кнопки по центру
+        button_w = self.px(340)
+        button_h = self.px(72)
+        first_y = int(self.height * 0.50)
+        self.button_dota1 = pygame.Rect(cx - button_w // 2, first_y, button_w, button_h)
+        self.button_dota2 = pygame.Rect(cx - button_w // 2,
+                                        first_y + button_h + self.px(18),
+                                        button_w, button_h)
+
+        mouse = pygame.mouse.get_pos()
+        self.draw_button(self.button_dota1, "Dota 1", "27 заклинаний", mouse)
+        self.draw_button(self.button_dota2, "Dota 2", "10 заклинаний", mouse)
+
+        self.draw_text("Q W E - сферы     R - инвок     Esc - меню", self.get_font(self.px(16)),
+                       GRAY, cx, self.height - self.px(24))
         pygame.display.flip()
+
+    def draw_button(self, rect, title, subtitle, mouse):
+        radius = self.px(8)
+        if rect.collidepoint(mouse):
+            pygame.draw.rect(self.screen, GOLD, rect, border_radius=radius)
+            title_color = BG
+            sub_color = BG
+        else:
+            pygame.draw.rect(self.screen, CELL, rect, border_radius=radius)
+            title_color = WHITE
+            sub_color = GRAY
+
+        self.draw_text(title, self.get_font(self.px(26), True), title_color,
+                       rect.centerx, rect.y + int(rect.height * 0.38))
+        self.draw_text(subtitle, self.get_font(self.px(14)), sub_color,
+                       rect.centerx, rect.y + int(rect.height * 0.76))
+
+    def get_clicked_mode(self, pos):
+        """Возвращает 'dota1' или 'dota2', если нажали на кнопку, иначе None."""
+        if self.button_dota1.collidepoint(pos):
+            return 'dota1'
+        if self.button_dota2.collidepoint(pos):
+            return 'dota2'
+        return None
 
 
 #Проверка
@@ -73,8 +124,12 @@ if __name__ == "__main__":
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                mode = renderer.get_clicked_mode(event.pos)
+                if mode:
+                    pygame.display.set_caption("Выбран режим: " + mode)
 
-        renderer.draw_background()
+        renderer.draw_menu()
         clock.tick(60)
 
     pygame.quit()
